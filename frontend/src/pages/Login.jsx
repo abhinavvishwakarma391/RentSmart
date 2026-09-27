@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { supabase } from "../lib/supabase";
 import "./Login.css";
 
 function Login() {
   const navigate = useNavigate();
 
-  const [userId, setUserId] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
 
   const handleLogin = async (e) => {
@@ -16,203 +18,124 @@ function Login() {
 
     setError("");
 
-    if (!userId.trim() || !password.trim()) {
-      setError("Please enter your User ID and Password.");
+    if (!email.trim() || !password) {
+      setError("Please enter your Email and Password.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/api/login",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            user_id: userId.trim(),
-            password: password,
-          }),
-        }
-      );
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password: password,
+      });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.detail || "Invalid User ID or Password."
-        );
+      if (error) {
+        throw error;
       }
 
-      /*
-       * SAVE LOGIN STATE
-       */
-
-      localStorage.setItem(
-        "rentsmart_logged_in",
-        "true"
-      );
-
-      localStorage.setItem(
-        "rentsmart_user_id",
-        data.user_id
-      );
-
-      /*
-       * Tell Navbar that login happened
-       */
-
-      window.dispatchEvent(
-        new Event("rentsmart-login")
-      );
-
-      /*
-       * Go to Home
-       */
-
+      window.dispatchEvent(new Event("rentsmart-login"));
       navigate("/");
     } catch (err) {
-      setError(
-        err.message || "Login failed. Please try again."
-      );
+      setError(err.message || "Invalid Email or Password.");
     } finally {
       setLoading(false);
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setError("");
+    setGoogleLoading(true);
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: "http://localhost:5175/",
+      },
+    });
+
+    if (error) {
+      setError(error.message || "Google sign-in failed.");
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <main className="login-page">
-
       <div className="login-card">
 
-        {/* BRAND */}
-
         <div className="login-brand">
-
-          <div className="login-logo">
-            🏠
-          </div>
-
+          <div className="login-logo">🏠</div>
           <h1>
             Rent<span>Smart</span>
           </h1>
-
         </div>
-
-
-        {/* HEADING */}
 
         <div className="login-heading">
-
-          <h2>
-            Welcome back!
-          </h2>
-
-          <p>
-            Login to continue to RentSmart
-          </p>
-
+          <h2>Welcome back!</h2>
+          <p>Login to continue to RentSmart</p>
         </div>
 
-
-        {/* FORM */}
-
-        <form
-          className="login-form"
-          onSubmit={handleLogin}
-        >
-
-          {/* USER ID */}
+        <form className="login-form" onSubmit={handleLogin}>
 
           <div className="login-field">
-
-            <label htmlFor="userId">
-              User ID
-            </label>
-
+            <label htmlFor="email">Email</label>
             <input
-              id="userId"
-              type="text"
-              placeholder="Enter your User ID"
-              value={userId}
-              onChange={(e) =>
-                setUserId(e.target.value)
-              }
-              autoComplete="username"
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
             />
-
           </div>
 
-
-          {/* PASSWORD */}
-
           <div className="login-field">
-
-            <label htmlFor="password">
-              Password
-            </label>
-
+            <label htmlFor="password">Password</label>
             <input
               id="password"
               type="password"
               placeholder="Enter your password"
               value={password}
-              onChange={(e) =>
-                setPassword(e.target.value)
-              }
+              onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
             />
-
           </div>
 
-
-          {/* ERROR */}
-
-          {error && (
-            <div className="login-error">
-              {error}
-            </div>
-          )}
-
-
-          {/* LOGIN BUTTON */}
+          {error && <div className="login-error">{error}</div>}
 
           <button
             type="submit"
             className="login-submit"
-            disabled={loading}
+            disabled={loading || googleLoading}
           >
-
-            {loading
-              ? "Logging in..."
-              : "Login →"}
-
+            {loading ? "Logging in..." : "Login →"}
           </button>
 
         </form>
 
+        <div className="login-divider">
+          <span>OR</span>
+        </div>
 
-        {/* REGISTER */}
+        <button
+          type="button"
+          className="google-login"
+          onClick={handleGoogleLogin}
+          disabled={loading || googleLoading}
+        >
+          {googleLoading ? "Connecting..." : "Continue with Google"}
+        </button>
 
         <div className="login-register">
-
-          <span>
-            Don't have an account?
-          </span>
-
-          <Link
-            to="/register"
-            className="create-account"
-          >
+          <span>Don't have an account?</span>
+          <Link to="/register" className="create-account">
             Create Account
           </Link>
-
         </div>
 
       </div>
-
     </main>
   );
 }

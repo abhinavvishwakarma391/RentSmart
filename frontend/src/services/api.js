@@ -1,30 +1,112 @@
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000";
 
-async function request(path, options = {}) {
+// =========================================================
+// GET SUPABASE ACCESS TOKEN
+// =========================================================
+
+async function getAuthHeaders() {
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      headers: {
-        "Content-Type": "application/json",
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
+    const storageKey = Object.keys(
+      localStorage
+    ).find(
+      (key) =>
+        key.startsWith("sb-") &&
+        key.endsWith("-auth-token")
+    );
+
+    if (!storageKey) {
+      return {};
+    }
+
+    const storedSession =
+      localStorage.getItem(storageKey);
+
+    if (!storedSession) {
+      return {};
+    }
+
+    const sessionData =
+      JSON.parse(storedSession);
+
+    if (!sessionData?.access_token) {
+      return {};
+    }
+
+    return {
+      Authorization:
+        `Bearer ${sessionData.access_token}`,
+    };
+  } catch (error) {
+    console.warn(
+      "Could not read authentication session:",
+      error
+    );
+
+    return {};
+  }
+}
+
+// =========================================================
+// API REQUEST
+// =========================================================
+
+async function request(
+  path,
+  options = {}
+) {
+  try {
+    const authHeaders =
+      await getAuthHeaders();
+
+    const response = await fetch(
+      `${API_BASE}${path}`,
+      {
+        ...options,
+
+        headers: {
+          "Content-Type":
+            "application/json",
+
+          ...authHeaders,
+
+          ...(options.headers || {}),
+        },
+      }
+    );
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const detail = error.detail;
-      const message = Array.isArray(detail)
-        ? detail
-            .map((item) => item.msg || item.detail || JSON.stringify(item))
-            .join(" ")
-        : (detail || "Server error occurred.");
+      const error =
+        await response
+          .json()
+          .catch(() => ({}));
+
+      const detail =
+        error.detail;
+
+      const message =
+        Array.isArray(detail)
+          ? detail
+              .map(
+                (item) =>
+                  item.msg ||
+                  item.detail ||
+                  JSON.stringify(item)
+              )
+              .join(" ")
+          : detail ||
+            "Server error occurred.";
+
       throw new Error(message);
     }
 
     return response.json();
+
   } catch (err) {
     if (
-      err.message === "Failed to fetch" ||
+      err.message ===
+        "Failed to fetch" ||
       err.name === "TypeError"
     ) {
       throw new Error(
@@ -36,42 +118,130 @@ async function request(path, options = {}) {
   }
 }
 
-// Predict fair rent using the ML model
-export function predictRent(payload) {
-  return request("/api/predict", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
+// =========================================================
+// PREDICT RENT
+// =========================================================
 
-// Get rental listings
-export function fetchListings(city) {
-  const query = city
-    ? `?city=${encodeURIComponent(city)}`
-    : "";
-
-  return request(`/api/listings${query}`);
-}
-
-// Compare properties
-export function compareListings(ids) {
-  return request("/api/compare", {
-    method: "POST",
-    body: JSON.stringify({ ids }),
-  });
-}
-
-// Get smart recommendations
-export function recommendListings(payload) {
-  return request("/api/recommend", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-// Get market analysis
-export function fetchMarket(city = "Raipur") {
+export function predictRent(
+  payload
+) {
   return request(
-    `/api/market?city=${encodeURIComponent(city)}`
+    "/api/predict",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        payload
+      ),
+    }
+  );
+}
+
+// =========================================================
+// LISTINGS
+// =========================================================
+
+export function fetchListings(
+  city,
+  limit = 40
+) {
+  const params =
+    new URLSearchParams();
+
+  if (city) {
+    params.set(
+      "city",
+      city
+    );
+  }
+
+  params.set(
+    "limit",
+    String(limit)
+  );
+
+  return request(
+    `/api/listings?${params.toString()}`
+  );
+}
+
+// =========================================================
+// COMPARE
+// =========================================================
+
+export function compareListings(
+  ids
+) {
+  return request(
+    "/api/compare",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ids,
+      }),
+    }
+  );
+}
+
+// =========================================================
+// RECOMMENDATIONS
+// =========================================================
+
+export function recommendListings(
+  payload
+) {
+  return request(
+    "/api/recommend",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        payload
+      ),
+    }
+  );
+}
+
+// =========================================================
+// MARKET
+// =========================================================
+
+export function fetchMarket(
+  city = "Raipur"
+) {
+  return request(
+    `/api/market?city=${encodeURIComponent(
+      city
+    )}`
+  );
+}
+
+// =========================================================
+// SAVED PROPERTIES
+// =========================================================
+
+export function saveProperty(
+  propertyId
+) {
+  return request(
+    `/api/saved-properties/${propertyId}`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+export function unsaveProperty(
+  propertyId
+) {
+  return request(
+    `/api/saved-properties/${propertyId}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+export function fetchSavedProperties() {
+  return request(
+    "/api/saved-properties"
   );
 }

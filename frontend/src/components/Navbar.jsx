@@ -5,136 +5,130 @@ import {
   useNavigate,
 } from "react-router-dom";
 
+import { supabase } from "../supabase";
+
 import "./Navbar.css";
 
-
 function Navbar() {
-
   const location = useLocation();
   const navigate = useNavigate();
 
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [userName, setUserName] = useState("");
 
-  /* =========================================
-     LOGIN STATE
-     ========================================= */
-
-  const [loggedIn, setLoggedIn] = useState(
-    localStorage.getItem(
-      "rentsmart_logged_in"
-    ) === "true"
-  );
-
-  const [userId, setUserId] = useState(
-    localStorage.getItem(
-      "rentsmart_user_id"
-    ) || ""
-  );
-
-
-  /* =========================================
-     UPDATE LOGIN STATE
-     ========================================= */
+  // =========================================================
+  // CHECK SUPABASE LOGIN
+  // =========================================================
 
   useEffect(() => {
+    let mounted = true;
 
-    const updateLoginState = () => {
+    const loadUser = async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
 
-      const status =
-        localStorage.getItem(
-          "rentsmart_logged_in"
-        ) === "true";
+      if (!mounted) return;
 
-      const id =
-        localStorage.getItem(
-          "rentsmart_user_id"
-        ) || "";
+      if (session?.user) {
+        setLoggedIn(true);
 
-      setLoggedIn(status);
-      setUserId(id);
+        const metadata =
+          session.user.user_metadata || {};
+
+        const name =
+          metadata.full_name ||
+          metadata.name ||
+          session.user.email ||
+          "User";
+
+        setUserName(name);
+      } else {
+        setLoggedIn(false);
+        setUserName("");
+      }
     };
 
+    loadUser();
 
-    window.addEventListener(
-      "rentsmart-login",
-      updateLoginState
+    // Listen for login/logout changes
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!mounted) return;
+
+        if (session?.user) {
+          setLoggedIn(true);
+
+          const metadata =
+            session.user.user_metadata || {};
+
+          const name =
+            metadata.full_name ||
+            metadata.name ||
+            session.user.email ||
+            "User";
+
+          setUserName(name);
+        } else {
+          setLoggedIn(false);
+          setUserName("");
+        }
+      }
     );
-
-    window.addEventListener(
-      "rentsmart-logout",
-      updateLoginState
-    );
-
 
     return () => {
-
-      window.removeEventListener(
-        "rentsmart-login",
-        updateLoginState
-      );
-
-      window.removeEventListener(
-        "rentsmart-logout",
-        updateLoginState
-      );
-
+      mounted = false;
+      subscription.unsubscribe();
     };
-
   }, []);
 
+  // =========================================================
+  // LOGOUT
+  // =========================================================
 
-  /* =========================================
-     LOGOUT
-     ========================================= */
-
-  const handleLogout = () => {
-
-    localStorage.removeItem(
-      "rentsmart_logged_in"
-    );
-
-    localStorage.removeItem(
-      "rentsmart_user_id"
-    );
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
 
     setLoggedIn(false);
-    setUserId("");
-
-
-    window.dispatchEvent(
-      new Event("rentsmart-logout")
-    );
-
+    setUserName("");
 
     navigate("/");
   };
 
-
-  /* =========================================
-     ACTIVE LINK
-     ========================================= */
+  // =========================================================
+  // ACTIVE LINK
+  // =========================================================
 
   const isActive = (path) => {
+    if (path === "/" && location.pathname === "/") {
+      return "active";
+    }
 
-    return location.pathname === path
-      ? "active"
-      : "";
+    if (
+      path !== "/" &&
+      location.pathname.startsWith(path)
+    ) {
+      return "active";
+    }
 
+    return "";
   };
 
+  // =========================================================
+  // NAVBAR
+  // =========================================================
 
   return (
-
     <header className="navbar">
 
-      {/* =====================================
-          LOGO
-          ===================================== */}
+      {/* LOGO */}
 
       <Link
         to="/"
         className="navbar-logo"
       >
-
         <div className="navbar-logo-icon">
           🏠
         </div>
@@ -142,13 +136,9 @@ function Navbar() {
         <span>
           Rent<span>Smart</span>
         </span>
-
       </Link>
 
-
-      {/* =====================================
-          NAVIGATION
-          ===================================== */}
+      {/* NAVIGATION */}
 
       <nav className="navbar-links">
 
@@ -159,7 +149,6 @@ function Navbar() {
           Home
         </Link>
 
-
         <Link
           to="/recommendations"
           className={isActive(
@@ -169,65 +158,57 @@ function Navbar() {
           Recommendations
         </Link>
 
+        {/* SAVED */}
+
+        {loggedIn && (
+          <Link
+            to="/saved"
+            className={isActive("/saved")}
+          >
+            Saved
+          </Link>
+        )}
 
         <Link
           to="/market"
-          className={isActive(
-            "/market"
-          )}
+          className={isActive("/market")}
         >
           Market
         </Link>
 
-
         <Link
           to="/about"
-          className={isActive(
-            "/about"
-          )}
+          className={isActive("/about")}
         >
           About
         </Link>
 
-
-        {/* =================================
-            NOT LOGGED IN
-            ================================= */}
+        {/* LOGGED OUT */}
 
         {!loggedIn && (
-
           <Link
             to="/login"
             className="nav-button"
           >
             Get Started
           </Link>
-
         )}
 
-
-        {/* =================================
-            LOGGED IN
-            ================================= */}
+        {/* LOGGED IN */}
 
         {loggedIn && (
-
           <div className="navbar-account">
 
-            <div
-              className="account-button"
-              title={`Logged in as ${userId}`}
-            >
+            <div className="account-button">
               👤
             </div>
 
-
             <span className="navbar-user">
-              {userId}
+              {userName}
             </span>
 
-
             <button
+              type="button"
               className="logout-button"
               onClick={handleLogout}
             >
@@ -235,13 +216,10 @@ function Navbar() {
             </button>
 
           </div>
-
         )}
 
       </nav>
-
     </header>
-
   );
 }
 

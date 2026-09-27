@@ -1,6 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { recommendListings } from "../services/api";
+import {
+  recommendListings,
+  saveProperty,
+  unsaveProperty,
+  fetchSavedProperties,
+} from "../services/api";
 
 function Recommendations() {
   const [preferences, setPreferences] = useState({
@@ -17,6 +22,73 @@ function Recommendations() {
   const [error, setError] = useState("");
   const [sortBy, setSortBy] = useState("match");
 
+  // Saved properties
+  const [savedIds, setSavedIds] = useState([]);
+  const [savingId, setSavingId] = useState(null);
+
+  // ---------------------------------------------------------
+  // LOAD SAVED PROPERTIES
+  // ---------------------------------------------------------
+
+  useEffect(() => {
+    const loadSavedProperties = async () => {
+      try {
+        const response = await fetchSavedProperties();
+
+        setSavedIds(response?.property_ids || []);
+      } catch (err) {
+        console.warn(
+          "Could not load saved properties:",
+          err
+        );
+      }
+    };
+
+    loadSavedProperties();
+  }, []);
+
+  // ---------------------------------------------------------
+  // SAVE / UNSAVE PROPERTY
+  // ---------------------------------------------------------
+
+  const handleSave = async (propertyId) => {
+    if (!propertyId || savingId === propertyId) {
+      return;
+    }
+
+    try {
+      setSavingId(propertyId);
+
+      if (savedIds.includes(propertyId)) {
+        await unsaveProperty(propertyId);
+
+        setSavedIds((prev) =>
+          prev.filter((id) => id !== propertyId)
+        );
+      } else {
+        await saveProperty(propertyId);
+
+        setSavedIds((prev) => [
+          ...prev,
+          propertyId,
+        ]);
+      }
+    } catch (err) {
+      console.error("Save property error:", err);
+
+      alert(
+        err?.message ||
+          "Please login to save this property."
+      );
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  // ---------------------------------------------------------
+  // HANDLE FORM CHANGE
+  // ---------------------------------------------------------
+
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -28,11 +100,15 @@ function Recommendations() {
 
   // ---------------------------------------------------------
   // NORMALIZE VALUES
-  // This prevents Furnished / furnished / FURNISHED mismatch
   // ---------------------------------------------------------
 
   const normalize = (value) => {
-    if (value === null || value === undefined) return "";
+    if (
+      value === null ||
+      value === undefined
+    ) {
+      return "";
+    }
 
     return String(value)
       .trim()
@@ -62,68 +138,78 @@ function Recommendations() {
         parking: preferences.parking,
       });
 
-      // Backend may return:
-      // [ ... ]
-      // OR
-      // { recommendations: [...] }
-      // OR
-      // { properties: [...] }
-
       let data = [];
 
       if (Array.isArray(response)) {
         data = response;
-      } else if (Array.isArray(response?.recommendations)) {
+      } else if (
+        Array.isArray(response?.recommendations)
+      ) {
         data = response.recommendations;
-      } else if (Array.isArray(response?.properties)) {
+      } else if (
+        Array.isArray(response?.properties)
+      ) {
         data = response.properties;
-      } else if (Array.isArray(response?.results)) {
+      } else if (
+        Array.isArray(response?.results)
+      ) {
         data = response.results;
       }
 
       // -----------------------------------------------------
-      // IMPORTANT:
-      // Keep only matching furnishing when the user selects
-      // a specific furnishing type.
+      // FILTER BY FURNISHING
       // -----------------------------------------------------
 
       const selectedFurnishing =
         normalize(preferences.furnishing);
 
-      const filteredData = data.filter((property) => {
-        const propertyFurnishing = normalize(
-          property.furnishing ??
-          property.furnishing_type ??
-          property.furnished ??
-          ""
-        );
+      const filteredData = data.filter(
+        (property) => {
+          const propertyFurnishing =
+            normalize(
+              property.furnishing ??
+                property.furnishing_type ??
+                property.furnished ??
+                ""
+            );
 
-        // If backend didn't provide furnishing,
-        // don't incorrectly reject the property.
-        if (!propertyFurnishing) {
+          if (!propertyFurnishing) {
+            return true;
+          }
+
+          if (
+            selectedFurnishing ===
+            "furnished"
+          ) {
+            return (
+              propertyFurnishing ===
+              "furnished"
+            );
+          }
+
+          if (
+            selectedFurnishing ===
+            "semi furnished"
+          ) {
+            return (
+              propertyFurnishing ===
+              "semi furnished"
+            );
+          }
+
+          if (
+            selectedFurnishing ===
+            "unfurnished"
+          ) {
+            return (
+              propertyFurnishing ===
+              "unfurnished"
+            );
+          }
+
           return true;
         }
-
-        if (selectedFurnishing === "furnished") {
-          return (
-            propertyFurnishing === "furnished"
-          );
-        }
-
-        if (selectedFurnishing === "semi furnished") {
-          return (
-            propertyFurnishing === "semi furnished"
-          );
-        }
-
-        if (selectedFurnishing === "unfurnished") {
-          return (
-            propertyFurnishing === "unfurnished"
-          );
-        }
-
-        return true;
-      });
+      );
 
       setRecommendations(filteredData);
 
@@ -133,7 +219,12 @@ function Recommendations() {
         );
       }
     } catch (err) {
-      console.error("Recommendation error:", err);
+      console.error(
+        "Recommendation error:",
+        err
+      );
+
+      setRecommendations([]);
 
       setError(
         err?.message ||
@@ -154,48 +245,52 @@ function Recommendations() {
     const getRent = (property) =>
       Number(
         property.rent ??
-        property.monthly_rent ??
-        property.price ??
-        0
+          property.monthly_rent ??
+          property.price ??
+          0
       );
 
     const getArea = (property) =>
       Number(
         property.area ??
-        property.size ??
-        property.sqft ??
-        property.square_feet ??
-        0
+          property.size ??
+          property.sqft ??
+          property.square_feet ??
+          0
       );
 
     const getMatch = (property) =>
       Number(
         property.match ??
-        property.match_score ??
-        property.score ??
-        0
+          property.match_score ??
+          property.score ??
+          0
       );
 
     switch (sortBy) {
       case "lowest":
         return list.sort(
-          (a, b) => getRent(a) - getRent(b)
+          (a, b) =>
+            getRent(a) - getRent(b)
         );
 
       case "highest":
         return list.sort(
-          (a, b) => getRent(b) - getRent(a)
+          (a, b) =>
+            getRent(b) - getRent(a)
         );
 
       case "area":
         return list.sort(
-          (a, b) => getArea(b) - getArea(a)
+          (a, b) =>
+            getArea(b) - getArea(a)
         );
 
       case "match":
       default:
         return list.sort(
-          (a, b) => getMatch(b) - getMatch(a)
+          (a, b) =>
+            getMatch(b) - getMatch(a)
         );
     }
   }, [recommendations, sortBy]);
@@ -207,9 +302,9 @@ function Recommendations() {
   const getRent = (property) =>
     Number(
       property.rent ??
-      property.monthly_rent ??
-      property.price ??
-      0
+        property.monthly_rent ??
+        property.price ??
+        0
     );
 
   const getArea = (property) =>
@@ -264,16 +359,18 @@ function Recommendations() {
   const getName = (property) =>
     property.name ||
     property.title ||
-    `${getBhk(property)} BHK Apartment in ${getLocation(
+    `${getBhk(
+      property
+    )} BHK Apartment in ${getLocation(
       property
     )}`;
 
   const getMatch = (property) =>
     Number(
       property.match ??
-      property.match_score ??
-      property.score ??
-      0
+        property.match_score ??
+        property.score ??
+        0
     );
 
   // ---------------------------------------------------------
@@ -541,6 +638,34 @@ function Recommendations() {
       color: "#7b8497",
     },
 
+    actions: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: "10px",
+      flexWrap: "wrap",
+    },
+
+    save: {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: "11px 18px",
+      borderRadius: "9px",
+      border: "1px solid #d7ddec",
+      background: "#fff",
+      color: "#172033",
+      fontWeight: "700",
+      fontSize: "14px",
+      cursor: "pointer",
+    },
+
+    saved: {
+      background: "#eaf8f1",
+      borderColor: "#bfe8d3",
+      color: "#15945d",
+    },
+
     analyze: {
       display: "inline-flex",
       alignItems: "center",
@@ -578,22 +703,16 @@ function Recommendations() {
     <div style={styles.page}>
       <div style={styles.container}>
 
-        {/* =================================================
-            HEADER
-        ================================================= */}
+        {/* HEADER */}
 
         <div style={styles.header}>
-
           <h1 style={styles.heading}>
             Properties for you
           </h1>
 
           {recommendations.length > 0 && (
             <div style={styles.controls}>
-
-              <span>
-                Sort by
-              </span>
+              <span>Sort by</span>
 
               <select
                 style={styles.sortSelect}
@@ -622,27 +741,19 @@ function Recommendations() {
               <span>
                 {recommendations.length} properties found
               </span>
-
             </div>
           )}
-
         </div>
 
-
-        {/* =================================================
-            SEARCH FORM
-        ================================================= */}
+        {/* SEARCH FORM */}
 
         <div style={styles.formCard}>
-
           <form onSubmit={findMatches}>
-
             <div style={styles.formGrid}>
 
               {/* LOCATION */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   Location
                 </label>
@@ -661,14 +772,11 @@ function Recommendations() {
                     Bhilai
                   </option>
                 </select>
-
               </div>
-
 
               {/* BUDGET */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   Maximum Budget
                 </label>
@@ -680,14 +788,11 @@ function Recommendations() {
                   value={preferences.budget}
                   onChange={handleChange}
                 />
-
               </div>
-
 
               {/* BHK */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   BHK
                 </label>
@@ -714,14 +819,11 @@ function Recommendations() {
                     4 BHK
                   </option>
                 </select>
-
               </div>
-
 
               {/* AREA */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   Minimum Area
                 </label>
@@ -733,14 +835,11 @@ function Recommendations() {
                   value={preferences.area}
                   onChange={handleChange}
                 />
-
               </div>
-
 
               {/* FURNISHING */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   Furnishing
                 </label>
@@ -763,14 +862,11 @@ function Recommendations() {
                     Unfurnished
                   </option>
                 </select>
-
               </div>
-
 
               {/* PARKING */}
 
               <div style={styles.formGroup}>
-
                 <label style={styles.label}>
                   Parking
                 </label>
@@ -789,11 +885,9 @@ function Recommendations() {
                     No
                   </option>
                 </select>
-
               </div>
 
-
-              {/* BUTTON */}
+              {/* FIND BUTTON */}
 
               <button
                 type="submit"
@@ -809,7 +903,6 @@ function Recommendations() {
               </button>
 
             </div>
-
           </form>
 
           {error && (
@@ -817,30 +910,20 @@ function Recommendations() {
               {error}
             </div>
           )}
-
         </div>
 
-
-        {/* =================================================
-            RESULTS
-        ================================================= */}
+        {/* RESULTS */}
 
         {recommendations.length > 0 && (
-
           <>
-
             <div style={styles.resultHeader}>
-
               <h2 style={styles.resultTitle}>
                 Best properties for you
               </h2>
-
             </div>
-
 
             {sortedRecommendations.map(
               (property, index) => {
-
                 const rent =
                   getRent(property);
 
@@ -865,38 +948,42 @@ function Recommendations() {
                 const match =
                   getMatch(property);
 
-                return (
+                const propertyId =
+                  property.id ??
+                  property._id;
 
+                const isSaved =
+                  savedIds.includes(propertyId);
+
+                const isSaving =
+                  savingId === propertyId;
+
+                return (
                   <div
                     style={styles.card}
                     key={
-                      property.id ||
-                      property._id ||
-                      index
+                      propertyId || index
                     }
                   >
 
                     {/* IMAGE AREA */}
 
                     <div style={styles.image}>
-
                       {index === 0 && (
                         <div style={styles.badge}>
                           BEST MATCH
                         </div>
                       )}
-
                     </div>
-
 
                     {/* PROPERTY CONTENT */}
 
                     <div style={styles.cardBody}>
 
-                      <div style={styles.titleRow}>
-
+                      <div
+                        style={styles.titleRow}
+                      >
                         <div>
-
                           <h3
                             style={
                               styles.propertyTitle
@@ -912,9 +999,7 @@ function Recommendations() {
                           >
                             📍 {location}
                           </p>
-
                         </div>
-
 
                         <div
                           style={styles.price}
@@ -932,21 +1017,17 @@ function Recommendations() {
                             /month
                           </span>
                         </div>
-
                       </div>
-
 
                       <div
                         style={styles.divider}
                       />
-
 
                       {/* DETAILS */}
 
                       <div
                         style={styles.details}
                       >
-
                         <span>
                           🛏 {bhk} BHK
                         </span>
@@ -962,9 +1043,7 @@ function Recommendations() {
                         <span>
                           🚗 {parking}
                         </span>
-
                       </div>
-
 
                       {/* BOTTOM */}
 
@@ -975,7 +1054,6 @@ function Recommendations() {
                         <div
                           style={styles.match}
                         >
-
                           <div
                             style={
                               styles.matchCircle
@@ -989,7 +1067,6 @@ function Recommendations() {
                               styles.matchText
                             }
                           >
-
                             <strong
                               style={
                                 styles.matchStrong
@@ -1009,74 +1086,103 @@ function Recommendations() {
                             >
                               Based on your preferences
                             </small>
-
                           </div>
+                        </div>
+
+                        {/* ACTIONS */}
+
+                        <div
+                          style={styles.actions}
+                        >
+
+                          {/* SAVE */}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSave(
+                                propertyId
+                              )
+                            }
+                            disabled={
+                              !propertyId ||
+                              isSaving
+                            }
+                            style={{
+                              ...styles.save,
+                              ...(isSaved
+                                ? styles.saved
+                                : {}),
+                              opacity: isSaving
+                                ? 0.7
+                                : 1,
+                              cursor:
+                                !propertyId ||
+                                isSaving
+                                  ? "not-allowed"
+                                  : "pointer",
+                            }}
+                          >
+                            {isSaving
+                              ? "Saving..."
+                              : isSaved
+                              ? "♥ Saved"
+                              : "♡ Save Property"}
+                          </button>
+
+                          {/* ANALYZE */}
+
+                          <Link
+                            to="/analysis"
+                            state={{
+                              property: {
+                                ...property,
+
+                                name,
+                                rent,
+                                area,
+                                bhk,
+                                furnishing,
+                                parking,
+                                location,
+
+                                search_preferences:
+                                  preferences,
+                              },
+                            }}
+                            style={
+                              styles.analyze
+                            }
+                          >
+                            Analyze →
+                          </Link>
 
                         </div>
 
-
-                        {/* =================================================
-                            ANALYSIS BUTTON
-                        ================================================= */}
-
-                        <Link
-                          to="/analysis"
-                          state={{
-                            property: {
-                              ...property,
-
-                              // Standardized values for Analysis.jsx
-                              name,
-                              rent,
-                              area,
-                              bhk,
-                              furnishing,
-                              parking,
-                              location,
-
-                              search_preferences:
-                                preferences,
-                            },
-                          }}
-                          style={styles.analyze}
-                        >
-                          Analyze →
-                        </Link>
-
                       </div>
-
                     </div>
-
                   </div>
                 );
               }
             )}
-
           </>
         )}
 
-
-        {/* =================================================
-            EMPTY STATE
-        ================================================= */}
+        {/* EMPTY STATE */}
 
         {!loading &&
           recommendations.length === 0 &&
           !error && (
-
             <div style={styles.empty}>
-
               <h3>
                 Find your ideal property
               </h3>
 
               <p>
-                Select your preferences above and
-                click "Find Best Properties".
+                Select your preferences above
+                and click "Find Best Properties".
               </p>
-
             </div>
-
           )}
 
       </div>
