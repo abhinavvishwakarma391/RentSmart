@@ -538,15 +538,13 @@ def get_properties(
 )
 def predict_fair_rent(
     payload: schemas.RentPredictRequest,
-    current_user: dict = Depends(
-        get_current_user
-    ),
 ):
     """
     Predict fair rental price using
     the ML model.
 
-    Authentication is required.
+    Authentication is NOT required.
+    This endpoint is publicly accessible.
     """
 
     try:
